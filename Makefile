@@ -156,11 +156,6 @@ cleanup-test-entities-dryrun:
 		-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)" | \
 		jq -r '.items[]? | "  [\(.id)] \(.name // "unnamed")"' || echo "  (none found or query failed)"
 	@echo ""
-	@echo "Proxies:"
-	@curl -s -X GET "$(BLASTSHIELD_HOST)/proxies/?tags=blastshield_tf_testing_entity" \
-		-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)" | \
-		jq -r '.items[]? | "  [\(.id)] \(.name // "unnamed")"' || echo "  (none found or query failed)"
-	@echo ""
 	@echo "Event Log Rules:"
 	@curl -s -X GET "$(BLASTSHIELD_HOST)/event_log_rules/?tags=blastshield_tf_testing_entity" \
 		-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)" | \
@@ -236,15 +231,6 @@ cleanup-test-entities:
 		while read id; do \
 			echo "  Deleting egress policy: $$id"; \
 			curl -s -X DELETE "$(BLASTSHIELD_HOST)/egress_policies/$$id" \
-				-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)"; \
-		done
-	@echo "Cleaning proxies..."
-	@curl -s -X GET "$(BLASTSHIELD_HOST)/proxies/?tags=blastshield_tf_testing_entity" \
-		-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)" | \
-		jq -r '.items[]?.id // empty' | \
-		while read id; do \
-			echo "  Deleting proxy: $$id"; \
-			curl -s -X DELETE "$(BLASTSHIELD_HOST)/proxies/$$id" \
 				-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)"; \
 		done
 	@echo "Cleaning event log rules..."

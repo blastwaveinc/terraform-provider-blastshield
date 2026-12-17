@@ -57,6 +57,10 @@ NULLABLE_REQUIRED_FIELDS = {
     "Endpoint": ["address"],
 }
 
+# Resources that get no generated acceptance tests. Proxy was removed in API 2.0,
+# which every user runs, so the servers the tests run against no longer serve it.
+NO_ACCEPTANCE_TESTS = {"Proxy"}
+
 
 @dataclass
 class FieldInfo:
@@ -512,7 +516,7 @@ def main():
         ("register.go.j2", os.path.join(output_dir, "register.go"), {"resources": resources, "api_version": api_version, "package_name": package_name}),
         ("test_helpers.go.j2", os.path.join(output_dir, "test_helpers_test.go"), {"api_version": api_version, "package_name": package_name}),
         ("helpers_test.go.j2", os.path.join(output_dir, "helpers_test.go"), {"has_tags": has_tags, "package_name": package_name}),
-        ("resource_test.go.j2", os.path.join(output_dir, "resources_test.go"), {"resources": resources, "package_name": package_name}),
+        ("resource_test.go.j2", os.path.join(output_dir, "resources_test.go"), {"resources": [r for r in resources if r.name not in NO_ACCEPTANCE_TESTS], "package_name": package_name}),
     ]
     for template_name, output_path, context in generated_files:
         template = env.get_template(template_name)
