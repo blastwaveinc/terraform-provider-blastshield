@@ -30,10 +30,14 @@ data "blastshield_node" "example" {
 - `endpoint_mode` (String)
 - `endpoint_subnet` (String)
 - `expires` (Number)
+- `fixed_transport_address` (Attributes) (see [below for nested schema](#nestedatt--fixed_transport_address))
 - `groups` (Attributes List) Group memberships with optional expiry. (see [below for nested schema](#nestedatt--groups))
 - `ha_active` (String)
+- `ha_members` (Set of String)
+- `ha_mode` (String)
 - `id` (String) The ID of this resource.
 - `invitation` (String, Sensitive) Not available from data source (only returned on resource creation).
+- `location_override` (Attributes) (see [below for nested schema](#nestedatt--location_override))
 - `master` (String)
 - `name` (String)
 - `node_type` (String)
@@ -48,12 +52,12 @@ data "blastshield_node" "example" {
 
 Read-Only:
 
-- `ad_domain` (String)
 - `antivirus_active` (Boolean)
 - `antivirus_up_to_date` (Boolean)
 - `device_name` (String)
 - `hardware_keystore` (Boolean)
 - `manufacturer` (String)
+- `mdm_managed` (Boolean)
 - `model` (String)
 - `os_build` (String)
 - `os_family` (String)
@@ -66,6 +70,15 @@ Read-Only:
 - `wireless_debugging` (Boolean)
 
 
+<a id="nestedatt--fixed_transport_address"></a>
+### Nested Schema for `fixed_transport_address`
+
+Read-Only:
+
+- `address` (String)
+- `port` (Number)
+
+
 <a id="nestedatt--groups"></a>
 ### Nested Schema for `groups`
 
@@ -73,6 +86,19 @@ Read-Only:
 
 - `expires` (Number) Expiry timestamp (0 = never).
 - `id` (Number) Group ID.
+
+
+<a id="nestedatt--location_override"></a>
+### Nested Schema for `location_override`
+
+Read-Only:
+
+- `country` (String)
+- `country_code` (String)
+- `latitude` (Number)
+- `longitude` (Number)
+- `name` (String)
+- `subdivision` (String)
 
 
 <a id="nestedatt--users"></a>

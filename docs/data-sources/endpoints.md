@@ -57,6 +57,7 @@ Read-Only:
 - `endpoint` (String)
 - `groups` (Attributes List) Groups this resource belongs to. (see [below for nested schema](#nestedatt--endpoints--groups))
 - `id` (Number)
+- `mirrors` (Attributes Set) (see [below for nested schema](#nestedatt--endpoints--mirrors))
 - `name` (String)
 - `node_id` (String)
 - `system_tags` (Map of String)
@@ -69,3 +70,12 @@ Read-Only:
 
 - `expires` (Number) Unix timestamp when group membership expires.
 - `id` (Number) The group ID.
+
+
+<a id="nestedatt--endpoints--mirrors"></a>
+### Nested Schema for `endpoints.mirrors`
+
+Read-Only:
+
+- `address` (String)
+- `node_id` (String)
