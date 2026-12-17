@@ -41,21 +41,34 @@ resource "blastshield_node" "gateway" {
 - `endpoint_mode` (String)
 - `endpoint_subnet` (String)
 - `expires` (Number)
+- `fixed_transport_address` (Attributes) (see [below for nested schema](#nestedatt--fixed_transport_address))
 - `groups` (Attributes List) Group memberships with optional expiry. (see [below for nested schema](#nestedatt--groups))
 - `ha_active` (String)
+- `ha_mode` (String)
+- `location_override` (Attributes) (see [below for nested schema](#nestedatt--location_override))
 - `master` (String)
-- `public_key` (String)
 - `tags` (Map of String) Tags for the resource. Merged over the provider default_tags; on key conflicts these take precedence.
 
 ### Read-Only
 
 - `device_attr` (Attributes) (see [below for nested schema](#nestedatt--device_attr))
+- `ha_members` (Set of String)
 - `id` (String) The ID of this resource.
 - `invitation` (String, Sensitive) Base64-encoded JSON of the POST response (contains registration info).
+- `public_key` (String)
 - `system_tags` (Map of String)
 - `tags_all` (Map of String) All tags on the resource: the provider default_tags merged with tags, where tags take precedence.
 - `user_id` (String)
 - `users` (Attributes Set) (see [below for nested schema](#nestedatt--users))
+
+<a id="nestedatt--fixed_transport_address"></a>
+### Nested Schema for `fixed_transport_address`
+
+Optional:
+
+- `address` (String)
+- `port` (Number)
+
 
 <a id="nestedatt--groups"></a>
 ### Nested Schema for `groups`
@@ -69,17 +82,30 @@ Optional:
 - `expires` (Number) Expiry timestamp (0 = never).
 
 
+<a id="nestedatt--location_override"></a>
+### Nested Schema for `location_override`
+
+Optional:
+
+- `country` (String)
+- `country_code` (String)
+- `latitude` (Number)
+- `longitude` (Number)
+- `name` (String)
+- `subdivision` (String)
+
+
 <a id="nestedatt--device_attr"></a>
 ### Nested Schema for `device_attr`
 
 Read-Only:
 
-- `ad_domain` (String)
 - `antivirus_active` (Boolean)
 - `antivirus_up_to_date` (Boolean)
 - `device_name` (String)
 - `hardware_keystore` (Boolean)
 - `manufacturer` (String)
+- `mdm_managed` (Boolean)
 - `model` (String)
 - `os_build` (String)
 - `os_family` (String)

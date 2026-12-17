@@ -42,7 +42,7 @@ func TestAPIVersionMismatch(t *testing.T) {
 		},
 		"newer server within the version": {
 			sel:           versions.Selection{Version: "2.0.0", Source: versions.SourceLatest},
-			serverVersion: "2.1.3",
+			serverVersion: "2.0.7",
 		},
 		"pinned mismatch warns": {
 			sel:           versions.Selection{Version: "1.13.0", Source: versions.SourcePinned},

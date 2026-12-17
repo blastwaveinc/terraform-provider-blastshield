@@ -13,16 +13,95 @@ package {{ package_name }}
 import (
 	"context"
 
+{% if "list" in schema_defaults %}
+	"github.com/hashicorp/terraform-plugin-framework/attr"
+{% endif %}
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	resourceschema "github.com/hashicorp/terraform-plugin-framework/resource/schema"
+{% for kind in schema_defaults %}
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/{{ kind }}default"
+{% endfor %}
 {% for kind in modifier_kinds %}
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/{{ kind }}planmodifier"
 {% endfor %}
-{% if modifier_kinds %}
+{% if modifier_kinds or has_kind_defaults %}
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 {% endif %}
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
+{#
+  An ordered list of nested objects whose items hold further lists of nested
+  objects (e.g. membership_rules and their conditions), to any depth.
+  pkg is the schema package; configurable is false for read-only attributes
+  (data sources, computed resource attributes), whose attributes are all computed.
+  Unset item attributes with a spec default are planned as that default, so the
+  plan matches what the API stores; per-kind defaults of union attributes depend
+  on the item's discriminator.
+#}
+{% macro complex_attr(f, pkg, configurable, top, indent) %}
+{{ indent }}"{{ f.tf_name }}": {{ pkg }}.ListNestedAttribute{
+{% if not configurable %}
+{{ indent }}	Computed: true,
+{% elif f.required %}
+{{ indent }}	Required: true,
+{% elif top and f.optional and f.computed %}
+{{ indent }}	Optional: true,
+{{ indent }}	Computed: true,
+{% elif top and f.optional %}
+{{ indent }}	Optional: true,
+{% elif top %}
+{{ indent }}	Computed: true,
+{% elif f.schema_default == "list" %}
+{{ indent }}	Optional: true,
+{{ indent }}	Computed: true,
+{{ indent }}	Default: listdefault.StaticValue(types.ListValueMust(types.ObjectType{AttrTypes: {{ f.nested_ref }}AttrTypes()}, []attr.Value{})),
+{% else %}
+{{ indent }}	Optional: true,
+{% endif %}
+{% if f.description %}
+{{ indent }}	Description: {{ f.description | tojson }},
+{% endif %}
+{{ indent }}	NestedObject: {{ pkg }}.NestedAttributeObject{
+{{ indent }}		Attributes: map[string]{{ pkg }}.Attribute{
+{% set item_configurable = configurable and (not top or f.required or f.optional) %}
+{% for nf in f.nested_fields %}
+{% if nf.is_nested and nf.is_list %}
+{{ complex_attr(nf, pkg, item_configurable, False, indent + "			") }}
+{% else %}
+{% if nf.is_list %}
+{{ indent }}			"{{ nf.tf_name }}": {{ pkg }}.SetAttribute{
+{{ indent }}				ElementType: {{ nf.tf_element_type }},
+{% else %}
+{{ indent }}			"{{ nf.tf_name }}": {{ pkg }}.{{ nf.tf_type }}Attribute{
+{% endif %}
+{% if not item_configurable %}
+{{ indent }}				Computed: true,
+{% elif nf.required %}
+{{ indent }}				Required: true,
+{% elif nf.schema_default == "by_kind" %}
+{{ indent }}				Optional: true,
+{{ indent }}				Computed: true,
+{{ indent }}				PlanModifiers: []planmodifier.String{stringDefaultByDiscriminator{discriminator: "{{ f.discriminator }}", defaults: {{ nf.go_kind_defaults }}}},
+{% elif nf.schema_default %}
+{{ indent }}				Optional: true,
+{{ indent }}				Computed: true,
+{{ indent }}				Default: {{ nf.tf_type | lower }}default.Static{{ nf.tf_type }}({{ nf.go_default }}),
+{% else %}
+{{ indent }}				Optional: true,
+{% endif %}
+{% if nf.sensitive %}
+{{ indent }}				Sensitive: true,
+{% endif %}
+{% if nf.description %}
+{{ indent }}				Description: {{ nf.description | tojson }},
+{% endif %}
+{{ indent }}			},
+{% endif %}
+{% endfor %}
+{{ indent }}		},
+{{ indent }}	},
+{{ indent }}},
+{% endmacro %}
 
 {#
   id and invitation keep their prior state value during updates. Without this, any
@@ -36,7 +115,9 @@ import (
 
 type {{ resource.name }}Model struct {
 {% for field in resource.fields %}
-{% if field.is_nested and field.is_list and field.nested_fields %}
+{% if field.is_complex %}
+	{{ field.name }} types.List `tfsdk:"{{ field.tf_name }}"`
+{% elif field.is_nested and field.is_list and field.nested_fields %}
 	{{ field.name }} types.Set `tfsdk:"{{ field.tf_name }}"`
 {% elif field.is_object %}
 	{{ field.name }} types.Object `tfsdk:"{{ field.tf_name }}"`
@@ -69,7 +150,9 @@ func {{ resource.name }}ResourceSchema(ctx context.Context) resourceschema.Schem
 		Description: "Manages a Blastshield {{ resource.tf_name }}.",
 		Attributes: map[string]resourceschema.Attribute{
 {% for field in resource.fields %}
-{% if field.is_nested and field.is_list and field.nested_fields %}
+{% if field.is_complex %}
+{{ complex_attr(field, "resourceschema", True, True, "\t\t\t") }}
+{% elif field.is_nested and field.is_list and field.nested_fields %}
 			"{{ field.tf_name }}": resourceschema.SetNestedAttribute{
 {% if field.required %}
 				Required: true,
@@ -78,6 +161,9 @@ func {{ resource.name }}ResourceSchema(ctx context.Context) resourceschema.Schem
 				Computed: true,
 {% elif field.computed %}
 				Computed: true,
+{% endif %}
+{% if field.rule_member %}
+				Description: {{ field.description | tojson }},
 {% endif %}
 				NestedObject: resourceschema.NestedAttributeObject{
 					Attributes: map[string]resourceschema.Attribute{
@@ -206,7 +292,9 @@ func {{ resource.name }}DataSourceSchema(ctx context.Context) schema.Schema {
 		Description: "Fetches a Blastshield {{ resource.tf_name }} by ID.",
 		Attributes: map[string]schema.Attribute{
 {% for field in resource.fields %}
-{% if field.is_nested and field.is_list and field.nested_fields %}
+{% if field.is_complex %}
+{{ complex_attr(field, "schema", False, True, "\t\t\t") }}
+{% elif field.is_nested and field.is_list and field.nested_fields %}
 			"{{ field.tf_name }}": schema.SetNestedAttribute{
 				Computed: true,
 				NestedObject: schema.NestedAttributeObject{
@@ -328,7 +416,9 @@ func {{ resource.plural }}DataSourceSchema(ctx context.Context) schema.Schema {
 				NestedObject: schema.NestedAttributeObject{
 					Attributes: map[string]schema.Attribute{
 {% for field in resource.fields %}
-{% if field.is_nested and field.is_list and field.nested_fields %}
+{% if field.is_complex %}
+{{ complex_attr(field, "schema", False, True, "\t\t\t\t\t\t") }}
+{% elif field.is_nested and field.is_list and field.nested_fields %}
 						"{{ field.tf_name }}": schema.SetNestedAttribute{
 							Computed: true,
 							NestedObject: schema.NestedAttributeObject{

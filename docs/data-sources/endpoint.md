@@ -31,6 +31,7 @@ data "blastshield_endpoint" "example" {
 - `endpoint` (String)
 - `groups` (Attributes List) Group memberships with optional expiry. (see [below for nested schema](#nestedatt--groups))
 - `id` (Number) The ID of this resource.
+- `mirrors` (Attributes Set) (see [below for nested schema](#nestedatt--mirrors))
 - `name` (String)
 - `node_id` (String)
 - `system_tags` (Map of String)
@@ -43,3 +44,12 @@ Read-Only:
 
 - `expires` (Number) Expiry timestamp (0 = never).
 - `id` (Number) Group ID.
+
+
+<a id="nestedatt--mirrors"></a>
+### Nested Schema for `mirrors`
+
+Read-Only:
+
+- `address` (String)
+- `node_id` (String)
