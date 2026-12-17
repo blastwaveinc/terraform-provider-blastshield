@@ -85,6 +85,10 @@ The POST response is stored as base64-encoded JSON in an `invitation` field.
 Custom field name in POST response that contains the entity ID:
 - Node uses `node_id` (from InvitationResponse)
 
+### NO_ACCEPTANCE_TESTS
+Resources that get no generated acceptance tests:
+- Proxy (removed in API 2.0, which all users run)
+
 ## Provider default_tags
 
 The provider's `default_tags` map is merged into every resource with a `tags` attribute (resource tags win on conflicts):

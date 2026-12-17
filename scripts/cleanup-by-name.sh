@@ -113,7 +113,6 @@ cleanup_resource "Groups" "/groups/"
 cleanup_resource "Services" "/services/"
 cleanup_resource "Policies" "/policies/"
 cleanup_resource "Egress Policies" "/egress_policies/"
-cleanup_resource "Proxies" "/proxies/"
 cleanup_resource "Event Log Rules" "/event_log_rules/"
 
 if [ "$DRYRUN" = true ]; then

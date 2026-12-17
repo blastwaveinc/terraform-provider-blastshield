@@ -228,16 +228,6 @@ resource "blastshield_{{ resource.tf_name }}" "test" {
 {% endif -%}
 }
 `, name{% if resource.has_tags %}, TestTag{% endif %})
-{% elif resource.name == "Proxy" -%}
-	return testAccProviderConfig() + fmt.Sprintf(`
-resource "blastshield_{{ resource.tf_name }}" "test" {
-  name = %[1]q
-{% if resource.has_tags %}  tags = {
-    test = %[2]q
-  }
-{% endif -%}
-}
-`, name{% if resource.has_tags %}, TestTag{% endif %})
 {% elif resource.name == "EventLogRule" -%}
 	// Note: EventLogRule requires Groups to exist first
 	return testAccProviderConfig() + fmt.Sprintf(`
