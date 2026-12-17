@@ -46,6 +46,7 @@ python3 generate.py --spec <path> --output-dir <path> --package <name>
 - `*_data_source.go` - Data source implementations (singular and plural)
 - `test_helpers_test.go` - Test configuration and helper functions
 - `resources_test.go` - Basic acceptance tests for all resources
+- `update_test.go` - Update test against an in-process fake API (no server or `TF_ACC` needed, but a `terraform` binary is)
 
 **Other generated files:**
 
@@ -92,10 +93,18 @@ Resources that get no generated acceptance tests:
 ## Provider default_tags
 
 The provider's `default_tags` map is merged into every resource with a `tags` attribute (resource tags win on conflicts):
-- `tags` holds only the resource-level tags; the computed `tags_all` holds the merged map that is sent to and stored by the API.
+- `tags` holds only the resource-level tags; the computed `tags_all` holds the merged map that is stored by the API.
 - A generated `ModifyPlan` (`planTagsAll` in `helpers.go`) computes `tags_all` at plan time, so changing `default_tags` plans an update. If `tags` is omitted from the config, its last known value is kept (omitted tags are not managed).
 - On read, `tags` is derived from the API tags by dropping keys that match a default tag and were not previously tracked in `tags` (`resourceTagsFromAPI`).
 - Resources get the defaults via `Client.DefaultTags()`; `provider.ProviderData` wraps the API client and implements it.
+
+## Updates
+
+An update writes only what the plan changes, so edits made outside Terraform between plan and apply are kept:
+- Tags are written through `PUT {path}{id}/tags` as a delta (`tagsDelta`: changed keys in `set`, removed keys in `delete`) from the prior `tags_all`, not in the main PUT; without a known prior `tags_all` the stored tags are read first.
+- The main PUT is skipped unless the plan changes a configured attribute other than `tags` and `groups` (`configuredChanges`; unconfigured computed attributes, which the framework plans unknown whenever anything changes, don't count). When it is sent, it holds only attributes set in the configuration; unconfigured Optional+Computed attributes are never written. This relies on the API leaving omitted fields unchanged (every field of its update requests is optional).
+- `groups` is replaced only when it is set in the configuration and the plan changes it, and read back only when not fully known in the plan.
+- Terraform requires the new state to match every known planned value, so `keepPlannedValues` stores those as planned for attributes the update didn't write: all of them when the main PUT was skipped, otherwise only `tags`, `tags_all` and `groups`. Attributes the main PUT wrote keep the server's values, so a value the server changes still fails the apply. Edits made outside Terraform show up at the next refresh.
 
 ## Automatic Nested Field Handling
 
@@ -117,7 +126,8 @@ make generate
 # Build the provider
 go build ./...
 
-# Run unit tests
+# Run unit tests (the generated update tests run Terraform: a terraform binary on
+# PATH or in TF_ACC_TERRAFORM_PATH, else the test framework downloads one)
 go test ./...
 
 # Run all acceptance tests (requires running API server)

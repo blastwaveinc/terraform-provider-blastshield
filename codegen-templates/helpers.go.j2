@@ -5,6 +5,9 @@ package {{ package_name }}
 import (
 	"context"
 	"fmt"
+{% if has_tags %}
+	"sort"
+{% endif %}
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -28,26 +31,71 @@ func planUnchanged(req resource.ModifyPlanRequest) (bool, error) {
 	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
 		return false, nil
 	}
-	var config, plan, state map[string]tftypes.Value
-	if err := req.Config.Raw.As(&config); err != nil {
+	changed, err := configuredChanges(req.Config.Raw, req.Plan.Raw, req.State.Raw, computedIn(req.Plan.Schema.GetAttributes()))
+	return !changed, err
+}
+
+// configuredChanges reports whether an update plan changes an attribute other
+// than the ignored ones. Computed attributes left unset in the config don't count:
+// whenever anything changes, the framework plans them as unknown.
+func configuredChanges(config, plan, state tftypes.Value, computed func(name string) bool, ignore ...string) (bool, error) {
+	var configured, planned, prior map[string]tftypes.Value
+	if err := config.As(&configured); err != nil {
 		return false, err
 	}
-	if err := req.Plan.Raw.As(&plan); err != nil {
+	if err := plan.As(&planned); err != nil {
 		return false, err
 	}
-	if err := req.State.Raw.As(&state); err != nil {
+	if err := state.As(&prior); err != nil {
 		return false, err
 	}
-	attrs := req.Plan.Schema.GetAttributes()
-	for name, planned := range plan {
-		if attr, ok := attrs[name]; ok && attr.IsComputed() && config[name].IsNull() {
+	ignored := make(map[string]bool, len(ignore))
+	for _, name := range ignore {
+		ignored[name] = true
+	}
+	for name, v := range planned {
+		if ignored[name] || computed(name) && configured[name].IsNull() {
 			continue
 		}
-		if !planned.Equal(state[name]) {
-			return false, nil
+		if !v.Equal(prior[name]) {
+			return true, nil
 		}
 	}
-	return true, nil
+	return false, nil
+}
+
+// computedIn returns whether a named attribute of a schema is computed.
+func computedIn[A interface{ IsComputed() bool }](attrs map[string]A) func(name string) bool {
+	return func(name string) bool {
+		attr, ok := attrs[name]
+		return ok && attr.IsComputed()
+	}
+}
+
+// keepPlannedValues returns the new state with every attribute that keep selects
+// and that is fully known in the plan set to its planned value. Terraform requires
+// an apply to return the planned value of every known attribute, but an update
+// only writes what changed, so the values read back can include edits made outside
+// Terraform since the plan. Those are picked up by the next refresh instead.
+func keepPlannedValues(plan, state tftypes.Value, keep func(name string) bool) (tftypes.Value, error) {
+	var planned, readBack map[string]tftypes.Value
+	if err := plan.As(&planned); err != nil {
+		return state, err
+	}
+	if err := state.As(&readBack); err != nil {
+		return state, err
+	}
+	// As returns the value's own map, which must not be modified
+	newState := make(map[string]tftypes.Value, len(readBack))
+	for name, v := range readBack {
+		newState[name] = v
+	}
+	for name, v := range planned {
+		if keep(name) && v.IsFullyKnown() {
+			newState[name] = v
+		}
+	}
+	return tftypes.NewValue(state.Type(), newState), nil
 }
 
 {% if has_groups %}
@@ -168,6 +216,27 @@ func effectiveTags(ctx context.Context, client Client, tags types.Map, diags *di
 	}
 	defaults, _ := client.DefaultTags()
 	return mergeTags(defaults, resourceTags)
+}
+
+// tagsDelta returns the changes that turn the prior tags into the wanted ones, as
+// the set and delete lists of a PUT {path}{id}/tags request. Tags that are not
+// changed are left alone, so tags added outside Terraform since the plan are kept.
+func tagsDelta(prior, wanted map[string]string) (set []map[string]string, del []string) {
+	set = []map[string]string{}
+	del = []string{}
+	for k, v := range wanted {
+		if pv, ok := prior[k]; !ok || pv != v {
+			set = append(set, map[string]string{"name": k, "value": v})
+		}
+	}
+	for k := range prior {
+		if _, ok := wanted[k]; !ok {
+			del = append(del, k)
+		}
+	}
+	sort.Slice(set, func(i, j int) bool { return set[i]["name"] < set[j]["name"] })
+	sort.Strings(del)
+	return set, del
 }
 
 // resourceTagsValue derives the resource-level tags from tagsAll (the tags stored
