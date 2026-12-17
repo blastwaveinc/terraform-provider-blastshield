@@ -32,5 +32,12 @@ jobs:
       - name: Build
         run: go build -v ./...
 
+      # The update tests run Terraform. Without one on PATH the test framework
+      # downloads it, verifying with a signing key that expired in hc-install v0.9.2.
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+
       - name: Run unit tests
         run: go test -v ./...
