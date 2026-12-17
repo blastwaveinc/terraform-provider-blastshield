@@ -15,6 +15,9 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 {% endif %}
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+{% if has_kind_defaults %}
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+{% endif %}
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 )
@@ -311,17 +314,55 @@ func planTagsAll(ctx context.Context, client Client, req resource.ModifyPlanRequ
 	resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("tags_all"), tagsAll)...)
 }
 {% endif %}
+{#
+  The type and conversions of a scalar or scalar-list attribute nf of a nested type,
+  shared by the object and the complex list item helpers. to_value reads src.<field>
+  into attrs; from_value sets dst.<field> from attrs.
+#}
+{% macro scalar_attr_type(nf) %}
+{% if nf.is_list %}
+types.SetType{ElemType: {{ nf.tf_element_type }}}
+{%- else %}
+types.{{ nf.tf_type }}Type
+{%- endif %}
+{%- endmacro %}
+{% macro scalar_to_value(nf, src, indent) %}
+{% if nf.is_list %}
+{{ indent }}if {{ src }}.{{ nf.name }} == nil {
+{{ indent }}	attrs["{{ nf.tf_name }}"] = types.SetNull({{ nf.tf_element_type }})
+{{ indent }}} else {
+{{ indent }}	s, d := types.SetValueFrom(ctx, {{ nf.tf_element_type }}, {{ src }}.{{ nf.name }})
+{{ indent }}	diags.Append(d...)
+{{ indent }}	attrs["{{ nf.tf_name }}"] = s
+{{ indent }}}
+{% elif nf.go_type.startswith('*') %}
+{{ indent }}attrs["{{ nf.tf_name }}"] = types.{{ nf.tf_type }}PointerValue({{ src }}.{{ nf.name }})
+{% else %}
+{{ indent }}attrs["{{ nf.tf_name }}"] = types.{{ nf.tf_type }}Value({{ src }}.{{ nf.name }})
+{% endif %}
+{%- endmacro %}
+{% macro scalar_from_value(nf, dst, indent, skip_unknown) %}
+{% if nf.is_list %}
+{{ indent }}if s, ok := attrs["{{ nf.tf_name }}"].(types.Set); ok && !s.IsNull() && !s.IsUnknown() {
+{{ indent }}	diags.Append(s.ElementsAs(ctx, &{{ dst }}.{{ nf.name }}, false)...)
+{{ indent }}}
+{% elif nf.go_type.startswith('*') %}
+{{ indent }}if a, ok := attrs["{{ nf.tf_name }}"].(types.{{ nf.tf_type }}); ok{{ " && !a.IsUnknown()" if skip_unknown }} {
+{{ indent }}	{{ dst }}.{{ nf.name }} = a.Value{{ nf.tf_type }}Pointer()
+{{ indent }}}
+{% else %}
+{{ indent }}if a, ok := attrs["{{ nf.tf_name }}"].(types.{{ nf.tf_type }}); ok {
+{{ indent }}	{{ dst }}.{{ nf.name }} = a.Value{{ nf.tf_type }}()
+{{ indent }}}
+{% endif %}
+{%- endmacro %}
 {% for type_name, nested_fields in object_types.items() %}
 
 // {{ type_name }}AttrTypes returns the attribute types of a {{ type_name }} object
 func {{ type_name }}AttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
 {% for nf in nested_fields %}
-{% if nf.is_list %}
-		"{{ nf.tf_name }}": types.SetType{ElemType: {{ nf.tf_element_type }}},
-{% else %}
-		"{{ nf.tf_name }}": types.{{ nf.tf_type }}Type,
-{% endif %}
+		"{{ nf.tf_name }}": {{ scalar_attr_type(nf) }},
 {% endfor %}
 	}
 }
@@ -334,19 +375,7 @@ func {{ type_name }}ToObject(ctx context.Context, v *{{ type_name }}) (types.Obj
 	var diags diag.Diagnostics
 	attrs := make(map[string]attr.Value)
 {% for nf in nested_fields %}
-{% if nf.is_list %}
-	if v.{{ nf.name }} == nil {
-		attrs["{{ nf.tf_name }}"] = types.SetNull({{ nf.tf_element_type }})
-	} else {
-		s, d := types.SetValueFrom(ctx, {{ nf.tf_element_type }}, v.{{ nf.name }})
-		diags.Append(d...)
-		attrs["{{ nf.tf_name }}"] = s
-	}
-{% elif nf.go_type.startswith('*') %}
-	attrs["{{ nf.tf_name }}"] = types.{{ nf.tf_type }}PointerValue(v.{{ nf.name }})
-{% else %}
-	attrs["{{ nf.tf_name }}"] = types.{{ nf.tf_type }}Value(v.{{ nf.name }})
-{% endif %}
+{{ scalar_to_value(nf, "v", "\t") -}}
 {% endfor %}
 	obj, d := types.ObjectValue({{ type_name }}AttrTypes(), attrs)
 	diags.Append(d...)
@@ -363,20 +392,129 @@ func {{ type_name }}FromObject(ctx context.Context, obj types.Object) (*{{ type_
 	attrs := obj.Attributes()
 	v := &{{ type_name }}{}
 {% for nf in nested_fields %}
-{% if nf.is_list %}
-	if s, ok := attrs["{{ nf.tf_name }}"].(types.Set); ok && !s.IsNull() && !s.IsUnknown() {
-		diags.Append(s.ElementsAs(ctx, &v.{{ nf.name }}, false)...)
-	}
-{% elif nf.go_type.startswith('*') %}
-	if a, ok := attrs["{{ nf.tf_name }}"].(types.{{ nf.tf_type }}); ok {
-		v.{{ nf.name }} = a.Value{{ nf.tf_type }}Pointer()
-	}
-{% else %}
-	if a, ok := attrs["{{ nf.tf_name }}"].(types.{{ nf.tf_type }}); ok {
-		v.{{ nf.name }} = a.Value{{ nf.tf_type }}()
-	}
-{% endif %}
+{{ scalar_from_value(nf, "v", "\t", False) -}}
 {% endfor %}
 	return v, diags
 }
 {% endfor %}
+{% if complex_types %}
+
+// nullIfEmptyList returns null for an empty list, unless the prior value (the plan,
+// or the state on read) is an empty list: an unset nullable list stays null, and a
+// configured empty list stays empty, whichever of the two the API returns.
+func nullIfEmptyList(ctx context.Context, v types.List, prior types.List) types.List {
+	if len(v.Elements()) > 0 || (!prior.IsNull() && !prior.IsUnknown() && len(prior.Elements()) == 0) {
+		return v
+	}
+	return types.ListNull(v.ElementType(ctx))
+}
+{% endif %}
+{% for type_name, nested_fields in complex_types.items() %}
+
+// {{ type_name }}AttrTypes returns the attribute types of a {{ type_name }} list item
+func {{ type_name }}AttrTypes() map[string]attr.Type {
+	return map[string]attr.Type{
+{% for nf in nested_fields %}
+{% if nf.is_nested and nf.is_list %}
+		"{{ nf.tf_name }}": types.ListType{ElemType: types.ObjectType{AttrTypes: {{ nf.nested_ref }}AttrTypes()}},
+{% else %}
+		"{{ nf.tf_name }}": {{ scalar_attr_type(nf) }},
+{% endif %}
+{% endfor %}
+	}
+}
+
+// {{ type_name }}ListToValue converts API {{ type_name }} items to a Terraform list (empty when there are none)
+func {{ type_name }}ListToValue(ctx context.Context, items []{{ type_name }}) (types.List, diag.Diagnostics) {
+	var diags diag.Diagnostics
+	elems := make([]attr.Value, 0, len(items))
+	for _, item := range items {
+		attrs := make(map[string]attr.Value)
+{% for nf in nested_fields %}
+{% if nf.is_nested and nf.is_list %}
+		{
+			l, d := {{ nf.nested_ref }}ListToValue(ctx, item.{{ nf.name }})
+			diags.Append(d...)
+			attrs["{{ nf.tf_name }}"] = l
+		}
+{% else %}
+{{ scalar_to_value(nf, "item", "\t\t") -}}
+{% endif %}
+{% endfor %}
+		obj, d := types.ObjectValue({{ type_name }}AttrTypes(), attrs)
+		diags.Append(d...)
+		elems = append(elems, obj)
+	}
+	list, d := types.ListValue(types.ObjectType{AttrTypes: {{ type_name }}AttrTypes()}, elems)
+	diags.Append(d...)
+	return list, diags
+}
+
+// {{ type_name }}ListFromValue converts a Terraform list to API {{ type_name }} items. Unset
+// optional attributes are left out, and unset lists of items are sent empty.
+func {{ type_name }}ListFromValue(ctx context.Context, list types.List) ([]{{ type_name }}, diag.Diagnostics) {
+	var diags diag.Diagnostics
+	items := make([]{{ type_name }}, 0, len(list.Elements()))
+	for _, elem := range list.Elements() {
+		obj, ok := elem.(types.Object)
+		if !ok || obj.IsNull() || obj.IsUnknown() {
+			continue
+		}
+		attrs := obj.Attributes()
+		var item {{ type_name }}
+{% for nf in nested_fields %}
+{% if nf.is_nested and nf.is_list %}
+		item.{{ nf.name }} = []{{ nf.nested_ref }}{}
+		if l, ok := attrs["{{ nf.tf_name }}"].(types.List); ok && !l.IsNull() && !l.IsUnknown() {
+			v, d := {{ nf.nested_ref }}ListFromValue(ctx, l)
+			diags.Append(d...)
+			item.{{ nf.name }} = v
+		}
+{% else %}
+{{ scalar_from_value(nf, "item", "\t\t", True) -}}
+{% endif %}
+{% endfor %}
+		items = append(items, item)
+	}
+	return items, diags
+}
+{% endfor %}
+{% if has_kind_defaults %}
+
+// stringDefaultByDiscriminator plans the API default of an unset string attribute of a
+// union item (such as the match of a membership rule condition). The default depends on
+// the item's discriminator (its kind), and is null for kinds without one, so the plan
+// matches what the API stores, and removing the attribute restores the default.
+type stringDefaultByDiscriminator struct {
+	discriminator string
+	defaults      map[string]string
+}
+
+func (m stringDefaultByDiscriminator) Description(ctx context.Context) string {
+	return fmt.Sprintf("Defaults to %v by %s.", m.defaults, m.discriminator)
+}
+
+func (m stringDefaultByDiscriminator) MarkdownDescription(ctx context.Context) string {
+	return m.Description(ctx)
+}
+
+func (m stringDefaultByDiscriminator) PlanModifyString(ctx context.Context, req planmodifier.StringRequest, resp *planmodifier.StringResponse) {
+	if !req.ConfigValue.IsNull() {
+		return
+	}
+	var kind types.String
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, req.Path.ParentPath().AtName(m.discriminator), &kind)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if kind.IsUnknown() {
+		resp.PlanValue = types.StringUnknown()
+		return
+	}
+	if v, ok := m.defaults[kind.ValueString()]; ok {
+		resp.PlanValue = types.StringValue(v)
+	} else {
+		resp.PlanValue = types.StringNull()
+	}
+}
+{% endif %}
