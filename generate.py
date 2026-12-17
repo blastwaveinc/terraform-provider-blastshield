@@ -113,6 +113,7 @@ class ResourceInfo:
     create_fields: list  # Fields for create request
     query_params: list  # Query parameters for list endpoint
     has_groups: bool = False
+    has_tags: bool = False
     store_post_response: bool = False
     post_id_field: str = "id"
 
@@ -518,6 +519,11 @@ def main():
         ("helpers_test.go.j2", os.path.join(output_dir, "helpers_test.go"), {"has_tags": has_tags, "package_name": package_name}),
         ("resource_test.go.j2", os.path.join(output_dir, "resources_test.go"), {"resources": [r for r in resources if r.name not in NO_ACCEPTANCE_TESTS], "package_name": package_name}),
     ]
+    # The update test runs against a fake API serving an endpoint with groups and tags
+    if any(r.name == "Endpoint" and r.has_groups for r in resources):
+        generated_files.append(
+            ("update_test.go.j2", os.path.join(output_dir, "update_test.go"), {"api_version": api_version, "package_name": package_name}),
+        )
     for template_name, output_path, context in generated_files:
         template = env.get_template(template_name)
         content = template.render(**context)

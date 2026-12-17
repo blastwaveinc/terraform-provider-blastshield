@@ -335,18 +335,29 @@ func (r *{{ resource.name }}Resource) Read(ctx context.Context, req resource.Rea
 func (r *{{ resource.name }}Resource) Update(ctx context.Context, req resource.UpdateRequest, response *resource.UpdateResponse) {
 	var data {{ resource.name }}ResourceModel
 	response.Diagnostics.Append(req.Plan.Get(ctx, &data)...)
+	// Attributes left out of the config are not managed: they are never written
+	var config {{ resource.name }}ResourceModel
+	response.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+	// Get prior state for ID and invitation
+	var stateData {{ resource.name }}ResourceModel
+	response.Diagnostics.Append(req.State.Get(ctx, &stateData)...)
 	if response.Diagnostics.HasError() {
 		return
 	}
 
+	// The entity itself is only updated when the plan changes a configured
+	// attribute other than those written through their own endpoints
+	updateEntity, err := configuredChanges(req.Config.Raw, req.Plan.Raw, req.State.Raw, computedIn(req.Plan.Schema.GetAttributes()){% if resource.has_tags %}, "tags"{% endif %}{% if resource.has_groups %}, "groups"{% endif %})
+	if err != nil {
+		response.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to compare plan with state: %s", err))
+		return
+	}
+
 	updateReq := make(map[string]interface{})
-{% if resource.has_tags %}
-	updateReq["tags"] = effectiveTags(ctx, r.client, data.Tags, &response.Diagnostics)
-{% endif %}
 {% for field in resource.create_fields %}
 {% if not field.is_nested and not (resource.has_tags and field.json_name == "tags") %}
 {% if field.is_list %}
-	if !data.{{ field.name }}.IsNull() && !data.{{ field.name }}.IsUnknown() {
+	if !config.{{ field.name }}.IsNull() && !data.{{ field.name }}.IsUnknown() {
 {% if field.tf_element_type == "types.StringType" %}
 		var {{ field.tf_name }} []string
 {% else %}
@@ -356,13 +367,13 @@ func (r *{{ resource.name }}Resource) Update(ctx context.Context, req resource.U
 		updateReq["{{ field.json_name }}"] = {{ field.tf_name }}
 	}
 {% elif field.is_map %}
-	if !data.{{ field.name }}.IsNull() && !data.{{ field.name }}.IsUnknown() {
+	if !config.{{ field.name }}.IsNull() && !data.{{ field.name }}.IsUnknown() {
 		{{ field.tf_name }} := make(map[string]string)
 		response.Diagnostics.Append(data.{{ field.name }}.ElementsAs(ctx, &{{ field.tf_name }}, false)...)
 		updateReq["{{ field.json_name }}"] = {{ field.tf_name }}
 	}
 {% else %}
-	if !data.{{ field.name }}.IsNull() && !data.{{ field.name }}.IsUnknown() {
+	if !config.{{ field.name }}.IsNull() && !data.{{ field.name }}.IsUnknown() {
 {% if field.tf_type == "String" %}
 		updateReq["{{ field.json_name }}"] = data.{{ field.name }}.ValueString()
 {% elif field.tf_type == "Int64" %}
@@ -375,7 +386,7 @@ func (r *{{ resource.name }}Resource) Update(ctx context.Context, req resource.U
 {% endif %}
 {% endfor %}
 {% for field in nested_list_fields %}
-	if !data.{{ field.name }}.IsNull() && !data.{{ field.name }}.IsUnknown() {
+	if !config.{{ field.name }}.IsNull() && !data.{{ field.name }}.IsUnknown() {
 		var {{ field.tf_name }}Raw []types.Object
 		response.Diagnostics.Append(data.{{ field.name }}.ElementsAs(ctx, &{{ field.tf_name }}Raw, false)...)
 		{{ field.tf_name }} := make([]map[string]interface{}, len({{ field.tf_name }}Raw))
@@ -414,7 +425,7 @@ func (r *{{ resource.name }}Resource) Update(ctx context.Context, req resource.U
 		updateReq["{{ field.json_name }}"] = nil
 	} else if !data.{{ field.name }}.IsUnknown() {
 {% else %}
-	if !data.{{ field.name }}.IsNull() && !data.{{ field.name }}.IsUnknown() {
+	if !config.{{ field.name }}.IsNull() && !data.{{ field.name }}.IsUnknown() {
 {% endif %}
 		{{ field.tf_name }}, diags := {{ field.nested_ref }}FromObject(ctx, data.{{ field.name }})
 		response.Diagnostics.Append(diags...)
@@ -426,16 +437,55 @@ func (r *{{ resource.name }}Resource) Update(ctx context.Context, req resource.U
 		return
 	}
 
-	// Get prior state for ID and invitation
-	var stateData {{ resource.name }}ResourceModel
-	response.Diagnostics.Append(req.State.Get(ctx, &stateData)...)
-
 	path := fmt.Sprintf("{{ resource.path }}{{ id_format }}", stateData.ID.{{ id_value_method }})
 	var resp {{ resource.name }}Response
-	err := r.client.Update(path, updateReq, &resp)
-	if err != nil {
-		response.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to update {{ resource.tf_name }}: %s", err))
+	written := false
+	if updateEntity {
+		err = r.client.Update(path, updateReq, &resp)
+		if err != nil {
+			response.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to update {{ resource.tf_name }}: %s", err))
+			return
+		}
+		written = true
+	}
+{% if resource.has_tags %}
+
+	// Write only the tag changes, so tags edited outside Terraform are kept
+	storedTags := knownTags(ctx, stateData.TagsAll, &response.Diagnostics)
+	if storedTags == nil {
+		// No known prior tags_all (e.g. a state from before it existed, applied
+		// without refresh): read the stored tags, so removed ones are deleted
+		var current {{ resource.name }}Response
+		err = r.client.Read(path, &current)
+		if err != nil {
+			response.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to read {{ resource.tf_name }}: %s", err))
+			return
+		}
+		storedTags = current.Tags
+	}
+	tagsSet, tagsDelete := tagsDelta(storedTags, effectiveTags(ctx, r.client, data.Tags, &response.Diagnostics))
+	if response.Diagnostics.HasError() {
 		return
+	}
+	if len(tagsSet) > 0 || len(tagsDelete) > 0 {
+		// Decoded into a fresh value: decoding into resp would merge into the maps
+		// of the main PUT response, keeping deleted tags
+		var tagsResp {{ resource.name }}Response
+		err = r.client.Update(path+"/tags", map[string]interface{}{"set": tagsSet, "delete": tagsDelete}, &tagsResp)
+		if err != nil {
+			response.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to update {{ resource.tf_name }} tags: %s", err))
+			return
+		}
+		resp = tagsResp
+		written = true
+	}
+{% endif %}
+	if !written {
+		err = r.client.Read(path, &resp)
+		if err != nil {
+			response.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to read {{ resource.tf_name }}: %s", err))
+			return
+		}
 	}
 
 {% if resource.has_tags %}
@@ -455,7 +505,7 @@ func (r *{{ resource.name }}Resource) Update(ctx context.Context, req resource.U
 
 	// Handle groups
 	id := data.ID.{{ id_value_method }}
-	if !data.Groups.IsNull() && !data.Groups.IsUnknown() {
+	if !config.Groups.IsNull() && !data.Groups.IsUnknown() && !data.Groups.Equal(stateData.Groups) {
 		plannedGroups, err := terraformListToGroups(ctx, data.Groups)
 		if err != nil {
 			response.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to parse groups: %s", err))
@@ -471,19 +521,44 @@ func (r *{{ resource.name }}Resource) Update(ctx context.Context, req resource.U
 		}
 	}
 
-	// Fetch groups from API
-	var groups []GroupMembership
-	err = r.client.GetGroupsRaw("{{ resource.path }}", id, &groups)
+	// Fetch groups from API, unless the plan fully knows them: keepPlannedValues
+	// keeps the planned value
+	groupsPlan, err := data.Groups.ToTerraformValue(ctx)
 	if err != nil {
-		response.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to read {{ resource.tf_name }} groups: %s", err))
+		response.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to read planned groups: %s", err))
 		return
 	}
-	groupsVal, diags := groupsToTerraformList(ctx, groups)
-	response.Diagnostics.Append(diags...)
-	data.Groups = groupsVal
+	if !groupsPlan.IsFullyKnown() {
+		var groups []GroupMembership
+		err = r.client.GetGroupsRaw("{{ resource.path }}", id, &groups)
+		if err != nil {
+			response.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to read {{ resource.tf_name }} groups: %s", err))
+			return
+		}
+		groupsVal, diags := groupsToTerraformList(ctx, groups)
+		response.Diagnostics.Append(diags...)
+		data.Groups = groupsVal
+	}
 {% endif %}
 
 	response.Diagnostics.Append(response.State.Set(ctx, &data)...)
+	if response.Diagnostics.HasError() {
+		return
+	}
+	// Known planned values are kept for attributes this update didn't write. When
+	// the entity was updated, the server's values of the attributes it wrote stand.
+	keep := func(string) bool { return true }
+	if updateEntity {
+		keep = func(name string) bool {
+{% set kept = (["tags", "tags_all"] if resource.has_tags else []) + (["groups"] if resource.has_groups else []) %}
+			return {% for name in kept %}name == "{{ name }}"{% if not loop.last %} || {% endif %}{% else %}false{% endfor %}
+
+		}
+	}
+	response.State.Raw, err = keepPlannedValues(req.Plan.Raw, response.State.Raw, keep)
+	if err != nil {
+		response.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to set the planned values: %s", err))
+	}
 }
 
 // ModifyPlan keeps the prior state when no configured attribute changes, so that
