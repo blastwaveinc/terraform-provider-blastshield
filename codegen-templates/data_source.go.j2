@@ -207,7 +207,9 @@ func (d *{{ resource.plural }}DataSource) Read(ctx context.Context, req datasour
 func {{ resource.tf_name }}AttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
 {% for field in resource.fields %}
-{% if field.is_nested and field.is_list and field.nested_fields %}
+{% if field.is_complex %}
+		"{{ field.tf_name }}": types.ListType{ElemType: types.ObjectType{AttrTypes: {{ field.nested_ref }}AttrTypes()}},
+{% elif field.is_nested and field.is_list and field.nested_fields %}
 		"{{ field.tf_name }}": types.SetType{ElemType: types.ObjectType{AttrTypes: map[string]attr.Type{
 {% for nf in field.nested_fields %}
 {% if nf.is_list %}

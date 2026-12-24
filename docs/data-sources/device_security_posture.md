@@ -24,6 +24,7 @@ Fetches a Blastshield device_security_posture by ID.
 - `macos_attr` (Attributes) (see [below for nested schema](#nestedatt--macos_attr))
 - `name` (String)
 - `pinned_devices` (Set of String)
+- `session_timeout_hours` (Number)
 - `system_tags` (Map of String)
 - `tags` (Map of String)
 - `windows_attr` (Attributes) (see [below for nested schema](#nestedatt--windows_attr))
@@ -35,6 +36,7 @@ Read-Only:
 
 - `hardware_keystore` (Boolean)
 - `manufacturer` (Set of String)
+- `mdm_managed` (Boolean)
 - `min_os_version` (String)
 - `model` (Set of String)
 - `os_build` (Set of String)
@@ -48,6 +50,7 @@ Read-Only:
 Read-Only:
 
 - `hardware_keystore` (Boolean)
+- `mdm_managed` (Boolean)
 - `min_os_version` (String)
 - `model` (Set of String)
 - `os_build` (Set of String)
@@ -71,6 +74,7 @@ Read-Only:
 Read-Only:
 
 - `hardware_keystore` (Boolean)
+- `mdm_managed` (Boolean)
 - `min_os_version` (String)
 - `model` (Set of String)
 - `os_build` (Set of String)
@@ -83,11 +87,11 @@ Read-Only:
 
 Read-Only:
 
-- `ad_domain` (Set of String)
 - `antivirus_active` (Boolean)
 - `antivirus_up_to_date` (Boolean)
 - `hardware_keystore` (Boolean)
 - `manufacturer` (Set of String)
+- `mdm_managed` (Boolean)
 - `min_os_build` (String)
 - `min_server_os_build` (String)
 - `model` (Set of String)

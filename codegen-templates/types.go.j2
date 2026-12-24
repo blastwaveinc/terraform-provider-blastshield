@@ -49,7 +49,7 @@ type {{ resource.name }}CreateRequest struct {
 {% for type_name, nested_fields in nested_types.items() %}
 type {{ type_name }} struct {
 {% for field in nested_fields %}
-	{{ field.name }} {{ field.go_type }} `json:"{{ field.json_name }}"`
+	{{ field.name }} {{ field.go_type }} `json:"{{ field.json_name }}{{ ",omitempty" if field.omitempty else "" }}"`
 {% endfor %}
 }
 

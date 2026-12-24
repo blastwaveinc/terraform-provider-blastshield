@@ -48,6 +48,7 @@ resource "blastshield_endpoint" "web_server" {
 ### Read-Only
 
 - `id` (Number) The ID of this resource.
+- `mirrors` (Attributes Set) (see [below for nested schema](#nestedatt--mirrors))
 - `system_tags` (Map of String)
 - `tags_all` (Map of String) All tags on the resource: the provider default_tags merged with tags, where tags take precedence.
 
@@ -61,3 +62,12 @@ Required:
 Optional:
 
 - `expires` (Number) Expiry timestamp (0 = never).
+
+
+<a id="nestedatt--mirrors"></a>
+### Nested Schema for `mirrors`
+
+Read-Only:
+
+- `address` (String)
+- `node_id` (String)

@@ -120,47 +120,23 @@ cleanup-by-name:
 	export BLASTSHIELD_TOKEN=$(BLASTSHIELD_TOKEN); \
 	./scripts/cleanup-by-name.sh
 
+# The test entities: tagged by the acceptance tests, at these paths (in deletion order)
+TEST_TAG := blastshield_tf_testing_entity
+TEST_ENTITY_PATHS := nodes endpoints groups services policies egress_policies destination_nat_policies device_security_postures event_log_rules
+
 # Show what test entities would be cleaned up (dry run)
 # Requires curl and jq to be installed
 cleanup-test-entities-dryrun:
 	@echo "DRY RUN - Showing test entities that would be cleaned up"
 	@echo "Using API: $(BLASTSHIELD_HOST)"
 	@echo ""
-	@echo "Nodes:"
-	@curl -s -X GET "$(BLASTSHIELD_HOST)/nodes/?tags=blastshield_tf_testing_entity" \
-		-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)" | \
-		jq -r '.items[]? | "  [\(.id)] \(.name // "unnamed") (tags: \(.tags | to_entries | map("\(.key)=\(.value)") | join(", ")))"' || echo "  (none found or query failed)"
-	@echo ""
-	@echo "Endpoints:"
-	@curl -s -X GET "$(BLASTSHIELD_HOST)/endpoints/?tags=blastshield_tf_testing_entity" \
-		-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)" | \
-		jq -r '.items[]? | "  [\(.id)] \(.name // "unnamed")"' || echo "  (none found or query failed)"
-	@echo ""
-	@echo "Groups:"
-	@curl -s -X GET "$(BLASTSHIELD_HOST)/groups/?tags=blastshield_tf_testing_entity" \
-		-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)" | \
-		jq -r '.items[]? | "  [\(.id)] \(.name // "unnamed")"' || echo "  (none found or query failed)"
-	@echo ""
-	@echo "Services:"
-	@curl -s -X GET "$(BLASTSHIELD_HOST)/services/?tags=blastshield_tf_testing_entity" \
-		-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)" | \
-		jq -r '.items[]? | "  [\(.id)] \(.name // "unnamed")"' || echo "  (none found or query failed)"
-	@echo ""
-	@echo "Policies:"
-	@curl -s -X GET "$(BLASTSHIELD_HOST)/policies/?tags=blastshield_tf_testing_entity" \
-		-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)" | \
-		jq -r '.items[]? | "  [\(.id)] \(.name // "unnamed")"' || echo "  (none found or query failed)"
-	@echo ""
-	@echo "Egress Policies:"
-	@curl -s -X GET "$(BLASTSHIELD_HOST)/egress_policies/?tags=blastshield_tf_testing_entity" \
-		-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)" | \
-		jq -r '.items[]? | "  [\(.id)] \(.name // "unnamed")"' || echo "  (none found or query failed)"
-	@echo ""
-	@echo "Event Log Rules:"
-	@curl -s -X GET "$(BLASTSHIELD_HOST)/event_log_rules/?tags=blastshield_tf_testing_entity" \
-		-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)" | \
-		jq -r '.items[]? | "  [\(.id)] \(.name // "unnamed")"' || echo "  (none found or query failed)"
-	@echo ""
+	@for path in $(TEST_ENTITY_PATHS); do \
+		echo "$$path:"; \
+		curl -s -X GET "$(BLASTSHIELD_HOST)/$$path/?tags=$(TEST_TAG)" \
+			-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)" | \
+			jq -r '.items[]? | "  [\(.id)] \(.name // "unnamed")"' || echo "  (none found or query failed)"; \
+		echo ""; \
+	done
 	@echo "Run 'make cleanup-test-entities' to delete these entities"
 
 # Cleanup test entities from the API (useful after test failures)
@@ -176,72 +152,20 @@ cleanup-test-entities:
 		exit 1; \
 	fi
 	@echo ""
-	@echo "Cleaning up test entities with tag 'blastshield_tf_testing_entity'..."
+	@echo "Cleaning up test entities with tag '$(TEST_TAG)'..."
 	@echo "Using API: $(BLASTSHIELD_HOST)"
 	@echo ""
-	@echo "Cleaning nodes..."
-	@curl -s -X GET "$(BLASTSHIELD_HOST)/nodes/?tags=blastshield_tf_testing_entity" \
-		-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)" | \
-		jq -r '.items[]?.id // empty' | \
-		while read id; do \
-			echo "  Deleting node: $$id"; \
-			curl -s -X DELETE "$(BLASTSHIELD_HOST)/nodes/$$id" \
-				-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)"; \
-		done
-	@echo "Cleaning endpoints..."
-	@curl -s -X GET "$(BLASTSHIELD_HOST)/endpoints/?tags=blastshield_tf_testing_entity" \
-		-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)" | \
-		jq -r '.items[]?.id // empty' | \
-		while read id; do \
-			echo "  Deleting endpoint: $$id"; \
-			curl -s -X DELETE "$(BLASTSHIELD_HOST)/endpoints/$$id" \
-				-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)"; \
-		done
-	@echo "Cleaning groups..."
-	@curl -s -X GET "$(BLASTSHIELD_HOST)/groups/?tags=blastshield_tf_testing_entity" \
-		-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)" | \
-		jq -r '.items[]?.id // empty' | \
-		while read id; do \
-			echo "  Deleting group: $$id"; \
-			curl -s -X DELETE "$(BLASTSHIELD_HOST)/groups/$$id" \
-				-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)"; \
-		done
-	@echo "Cleaning services..."
-	@curl -s -X GET "$(BLASTSHIELD_HOST)/services/?tags=blastshield_tf_testing_entity" \
-		-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)" | \
-		jq -r '.items[]?.id // empty' | \
-		while read id; do \
-			echo "  Deleting service: $$id"; \
-			curl -s -X DELETE "$(BLASTSHIELD_HOST)/services/$$id" \
-				-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)"; \
-		done
-	@echo "Cleaning policies..."
-	@curl -s -X GET "$(BLASTSHIELD_HOST)/policies/?tags=blastshield_tf_testing_entity" \
-		-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)" | \
-		jq -r '.items[]?.id // empty' | \
-		while read id; do \
-			echo "  Deleting policy: $$id"; \
-			curl -s -X DELETE "$(BLASTSHIELD_HOST)/policies/$$id" \
-				-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)"; \
-		done
-	@echo "Cleaning egress policies..."
-	@curl -s -X GET "$(BLASTSHIELD_HOST)/egress_policies/?tags=blastshield_tf_testing_entity" \
-		-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)" | \
-		jq -r '.items[]?.id // empty' | \
-		while read id; do \
-			echo "  Deleting egress policy: $$id"; \
-			curl -s -X DELETE "$(BLASTSHIELD_HOST)/egress_policies/$$id" \
-				-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)"; \
-		done
-	@echo "Cleaning event log rules..."
-	@curl -s -X GET "$(BLASTSHIELD_HOST)/event_log_rules/?tags=blastshield_tf_testing_entity" \
-		-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)" | \
-		jq -r '.items[]?.id // empty' | \
-		while read id; do \
-			echo "  Deleting event log rule: $$id"; \
-			curl -s -X DELETE "$(BLASTSHIELD_HOST)/event_log_rules/$$id" \
-				-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)"; \
-		done
+	@for path in $(TEST_ENTITY_PATHS); do \
+		echo "Cleaning $$path..."; \
+		curl -s -X GET "$(BLASTSHIELD_HOST)/$$path/?tags=$(TEST_TAG)" \
+			-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)" | \
+			jq -r '.items[]?.id // empty' | \
+			while read id; do \
+				echo "  Deleting $$path/$$id"; \
+				curl -s -X DELETE "$(BLASTSHIELD_HOST)/$$path/$$id" \
+					-H "Authorization: Bearer $(BLASTSHIELD_TOKEN)"; \
+			done; \
+	done
 	@echo ""
 	@echo "Cleanup complete!"
 

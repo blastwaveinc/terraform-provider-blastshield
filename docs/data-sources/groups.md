@@ -31,6 +31,7 @@ data "blastshield_groups" "web" {
 - `idp_externalid` (List of String) Filter by idp_externalid.
 - `idp_provisioned` (Boolean) Filter by idp_provisioned.
 - `name` (List of String) Filter by name.
+- `protect_membership` (Boolean) Filter by protect_membership.
 - `system_tags` (List of String) Filter by system_tags.
 - `tags` (List of String) Filter by tags.
 
@@ -48,7 +49,9 @@ Read-Only:
 - `id` (Number)
 - `idp_externalid` (String)
 - `idp_provisioned` (Boolean)
+- `membership_rules` (Attributes List) (see [below for nested schema](#nestedatt--groups--membership_rules))
 - `name` (String)
+- `protect_membership` (Boolean)
 - `system_tags` (Map of String)
 - `tags` (Map of String)
 - `users` (Attributes Set) (see [below for nested schema](#nestedatt--groups--users))
@@ -69,6 +72,31 @@ Read-Only:
 
 - `expires` (Number)
 - `id` (Number)
+
+
+<a id="nestedatt--groups--membership_rules"></a>
+### Nested Schema for `groups.membership_rules`
+
+Read-Only:
+
+- `conditions` (Attributes List) (see [below for nested schema](#nestedatt--groups--membership_rules--conditions))
+- `enabled` (Boolean)
+- `entity_type` (String)
+
+<a id="nestedatt--groups--membership_rules--conditions"></a>
+### Nested Schema for `groups.membership_rules.conditions`
+
+Read-Only:
+
+- `access` (Set of String) Used by administrator.
+- `field` (String) Used by text.
+- `gateway_id` (String) Used by gateway.
+- `key` (String) Used by tag, gateway_tag.
+- `kind` (String) One of: text, tag, administrator, gateway, gateway_tag, destination_subnet, destination_host.
+- `match` (String) Used by text, tag, gateway_tag, destination_host. Defaults: "equals" for tag, "equals" for gateway_tag.
+- `subnet` (String) Used by destination_subnet.
+- `value` (String) Used by text, tag, gateway_tag, destination_host.
+
 
 
 <a id="nestedatt--groups--users"></a>

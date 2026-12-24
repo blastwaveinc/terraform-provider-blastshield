@@ -35,6 +35,8 @@ data "blastshield_nodes" "gateways" {
 - `expires` (List of Number) Filter by expires.
 - `group` (List of Number) Filter by group.
 - `ha_active` (List of String) Filter by ha_active.
+- `ha_members` (List of String) Filter by ha_members.
+- `ha_mode` (List of String) Filter by ha_mode.
 - `id` (List of String) Filter by id.
 - `master` (List of String) Filter by master.
 - `name` (List of String) Filter by name.
@@ -60,10 +62,14 @@ Read-Only:
 - `endpoint_mode` (String)
 - `endpoint_subnet` (String)
 - `expires` (Number)
+- `fixed_transport_address` (Attributes) (see [below for nested schema](#nestedatt--nodes--fixed_transport_address))
 - `groups` (Attributes List) Groups this resource belongs to. (see [below for nested schema](#nestedatt--nodes--groups))
 - `ha_active` (String)
+- `ha_members` (Set of String)
+- `ha_mode` (String)
 - `id` (String)
 - `invitation` (String) The invitation code (only available on resource creation).
+- `location_override` (Attributes) (see [below for nested schema](#nestedatt--nodes--location_override))
 - `master` (String)
 - `name` (String)
 - `node_type` (String)
@@ -78,12 +84,12 @@ Read-Only:
 
 Read-Only:
 
-- `ad_domain` (String)
 - `antivirus_active` (Boolean)
 - `antivirus_up_to_date` (Boolean)
 - `device_name` (String)
 - `hardware_keystore` (Boolean)
 - `manufacturer` (String)
+- `mdm_managed` (Boolean)
 - `model` (String)
 - `os_build` (String)
 - `os_family` (String)
@@ -96,6 +102,15 @@ Read-Only:
 - `wireless_debugging` (Boolean)
 
 
+<a id="nestedatt--nodes--fixed_transport_address"></a>
+### Nested Schema for `nodes.fixed_transport_address`
+
+Read-Only:
+
+- `address` (String)
+- `port` (Number)
+
+
 <a id="nestedatt--nodes--groups"></a>
 ### Nested Schema for `nodes.groups`
 
@@ -103,6 +118,19 @@ Read-Only:
 
 - `expires` (Number) Unix timestamp when group membership expires.
 - `id` (Number) The group ID.
+
+
+<a id="nestedatt--nodes--location_override"></a>
+### Nested Schema for `nodes.location_override`
+
+Read-Only:
+
+- `country` (String)
+- `country_code` (String)
+- `latitude` (Number)
+- `longitude` (Number)
+- `name` (String)
+- `subdivision` (String)
 
 
 <a id="nestedatt--nodes--users"></a>
